@@ -9,6 +9,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.util.Log;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -32,10 +33,14 @@ public class MainActivity2 extends AppCompatActivity {
     private Spinner spinnerCourse, spinnerLevel;
     private Button btnSave, btnCancel;
     private String imageBase64 = "";
+    private boolean isEditMode = false;
+    private int editPosition = -1;
+    private String originalId = ""; // Store original ID for reference
 
     private static final int PICK_IMAGE_GALLERY = 1;
     private static final int PICK_IMAGE_CAMERA = 2;
     private static final int CAMERA_PERMISSION_CODE = 100;
+    private static final String TAG = "MainActivity2";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -52,6 +57,7 @@ public class MainActivity2 extends AppCompatActivity {
         btnCancel = findViewById(R.id.btnCancel);
 
         setupSpinners();
+        loadStudentData();
 
         ivImagePicker.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -75,8 +81,61 @@ public class MainActivity2 extends AppCompatActivity {
         });
     }
 
+    private void loadStudentData() {
+        Intent intent = getIntent();
+        isEditMode = intent.getBooleanExtra("edit_mode", false);
+
+        if (isEditMode) {
+            editPosition = intent.getIntExtra("position", -1);
+
+            String firstname = intent.getStringExtra("firstname");
+            String lastname = intent.getStringExtra("lastname");
+            String id = intent.getStringExtra("id");
+            String course = intent.getStringExtra("course");
+            String level = intent.getStringExtra("level");
+            imageBase64 = intent.getStringExtra("imageUrl");
+
+            // Store original ID
+            originalId = id;
+
+            // Set all fields
+            etFirstname.setText(firstname);
+            etLastname.setText(lastname);
+            etId.setText(id);
+
+            setSpinnerValue(spinnerCourse, course);
+            setSpinnerValue(spinnerLevel, level);
+
+            // Load existing image
+            if (imageBase64 != null && !imageBase64.isEmpty()) {
+                try {
+                    byte[] decodedString = Base64.decode(imageBase64, Base64.DEFAULT);
+                    Bitmap decodedBitmap = BitmapFactory.decodeByteArray(decodedString, 0, decodedString.length);
+                    ivImagePicker.setImageBitmap(decodedBitmap);
+                    Log.d(TAG, "Loaded existing image for student: " + id);
+                } catch (Exception e) {
+                    Log.e(TAG, "Error loading existing image: " + e.getMessage());
+                    e.printStackTrace();
+                }
+            }
+
+            Log.d(TAG, "Edit mode - Loaded student: " + firstname + " " + lastname);
+        }
+    }
+
+    private void setSpinnerValue(Spinner spinner, String value) {
+        if (value == null) return;
+
+        for (int i = 0; i < spinner.getCount(); i++) {
+            if (spinner.getItemAtPosition(i).toString().equals(value)) {
+                spinner.setSelection(i);
+                break;
+            }
+        }
+    }
+
     private void setupSpinners() {
-        String[] courses = {"BSCS", "BSIT", "BSIS", "BSCPE"};
+        String[] courses = {"BSCS", "BSIT", "BSIS", "BSCpE"};
         ArrayAdapter<String> courseAdapter = new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_item, courses);
         courseAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -156,23 +215,49 @@ public class MainActivity2 extends AppCompatActivity {
                     Bitmap bitmap = BitmapFactory.decodeStream(inputStream);
                     ivImagePicker.setImageBitmap(bitmap);
                     imageBase64 = convertBitmapToBase64(bitmap);
+                    Log.d(TAG, "New image selected from gallery");
 
                 } else if (requestCode == PICK_IMAGE_CAMERA) {
                     Bitmap bitmap = (Bitmap) data.getExtras().get("data");
                     ivImagePicker.setImageBitmap(bitmap);
                     imageBase64 = convertBitmapToBase64(bitmap);
+                    Log.d(TAG, "New image captured from camera");
                 }
             } catch (Exception e) {
                 Toast.makeText(this, "Error loading image", Toast.LENGTH_SHORT).show();
+                Log.e(TAG, "Error loading image: " + e.getMessage());
                 e.printStackTrace();
             }
         }
     }
 
     private String convertBitmapToBase64(Bitmap bitmap) {
+        // Resize bitmap if it's too large
+        int maxWidth = 800;
+        int maxHeight = 800;
+
+        int width = bitmap.getWidth();
+        int height = bitmap.getHeight();
+
+        if (width > maxWidth || height > maxHeight) {
+            float ratio = Math.min((float) maxWidth / width, (float) maxHeight / height);
+            int newWidth = Math.round(width * ratio);
+            int newHeight = Math.round(height * ratio);
+            bitmap = Bitmap.createScaledBitmap(bitmap, newWidth, newHeight, true);
+        }
+
         ByteArrayOutputStream byteArrayOutputStream = new ByteArrayOutputStream();
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 80, byteArrayOutputStream);
+        // Compress more aggressively to reduce size
+        bitmap.compress(Bitmap.CompressFormat.JPEG, 50, byteArrayOutputStream);
         byte[] byteArray = byteArrayOutputStream.toByteArray();
+
+        // Check if still too large (over 500KB)
+        if (byteArray.length > 500000) {
+            byteArrayOutputStream.reset();
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 30, byteArrayOutputStream);
+            byteArray = byteArrayOutputStream.toByteArray();
+        }
+
         return Base64.encodeToString(byteArray, Base64.DEFAULT);
     }
 
@@ -183,10 +268,20 @@ public class MainActivity2 extends AppCompatActivity {
         String course = spinnerCourse.getSelectedItem().toString();
         String level = spinnerLevel.getSelectedItem().toString();
 
+        // Validate required fields
         if (firstname.isEmpty() || lastname.isEmpty() || id.isEmpty()) {
             Toast.makeText(this, "Please fill in all fields", Toast.LENGTH_SHORT).show();
             return;
         }
+
+        // For new students, require an image
+        if (!isEditMode && imageBase64.isEmpty()) {
+            Toast.makeText(this, "Please select an image", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        // For edit mode, if no new image was selected, keep the existing one
+        // imageBase64 already contains the existing image from loadStudentData()
 
         String name = firstname + " " + lastname;
 
@@ -197,9 +292,21 @@ public class MainActivity2 extends AppCompatActivity {
         resultIntent.putExtra("firstname", firstname);
         resultIntent.putExtra("course", course);
         resultIntent.putExtra("level", level);
-        resultIntent.putExtra("imageUrl", imageBase64);
+        resultIntent.putExtra("imageUrl", imageBase64); // This will have either existing or new image
+
+        if (isEditMode) {
+            resultIntent.putExtra("position", editPosition);
+            resultIntent.putExtra("originalId", originalId); // Send original ID for database update
+            Log.d(TAG, "Updating student - Original ID: " + originalId + ", New ID: " + id +
+                    ", Name: " + name + ", Course: " + course + ", Level: " + level +
+                    ", Has Image: " + !imageBase64.isEmpty());
+        } else {
+            Log.d(TAG, "Adding new student - ID: " + id + ", Name: " + name);
+        }
 
         setResult(RESULT_OK, resultIntent);
+        Toast.makeText(this, isEditMode ? "Student updated successfully!" : "Student saved successfully!",
+                Toast.LENGTH_SHORT).show();
         finish();
     }
 }

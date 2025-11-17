@@ -12,7 +12,8 @@ public class Student {
     public Student() {
     }
 
-    public Student(String id, String name, String lastname, String firstname, String course, String level, String imageUrl) {
+    public Student(String id, String name, String lastname, String firstname,
+                   String course, String level, String imageUrl) {
         this.id = id;
         this.name = name;
         this.lastname = lastname;
@@ -80,5 +81,18 @@ public class Student {
 
     public String getSectionBlock() {
         return course + " " + level;
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) return true;
+        if (obj == null || getClass() != obj.getClass()) return false;
+        Student student = (Student) obj;
+        return id != null && id.equals(student.id);
+    }
+
+    @Override
+    public int hashCode() {
+        return id != null ? id.hashCode() : 0;
     }
 }
